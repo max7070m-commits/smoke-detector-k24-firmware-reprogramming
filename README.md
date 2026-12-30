@@ -1,2 +1,46 @@
-# esp32-s3-swd-debug-notes
-Bench-tested SWD debugging notes: resolving a one-clock sampling offset on ARM Cortex-M4. Read-only debug-port verification.
+# Smoke Detector Firmware Reprogramming Project
+
+**Research log — 30 December 2026**
+
+## Scope and safety
+This is a read-only embedded-debugging investigation on a disassembled, retired smoke-detector board. It is not a repaired or safety-certified alarm. Do not rely on modified or unverified hardware for smoke or carbon-monoxide detection. No original target firmware, credentials, personal information or bypass procedures are included.
+
+## Hardware and tools
+- ESP32-S3 development board used as the SWD probe.
+- NXP Kinetis MK24FN1M0VLL12 (ARM Cortex-M4) target.
+- Arduino-based experimental probe software; serial logging; earlier CMSIS-DAP/OpenOCD attempts.
+
+## Problem and investigation
+The original probe could be detected over USB, but the target did not return a valid debug-port response. Early tests displayed all-high samples (111) or ACK=4. Multiple clock speeds, reset states and input pull configurations were tested. Rather than assuming a locked or damaged target, the fourth probe revision logged the raw response and compared bit alignments.
+
+## Verified result
+A one-clock sampling offset explained the apparent ACK=4 in the experimental probe. With the corrected alignment, the read-only ARM Debug Port ID Register (DPIDR) returned a consistent result.
+
+| Property | Result |
+|---|---|
+| SWD ACK | 1 (OK) |
+| DPIDR | 0x2BA01477 |
+| Parity | Correct |
+| Repeated observations | 8/8 |
+| Tested clock rates | 1 and 5 kHz |
+| Target flash modifications | None |
+
+Example comparison from the same raw capture:
+
+```text
+Offset 0: ACK=1, DPIDR=0x2BA01477, parity valid
+Offset 1: ACK=4, DPIDR=0x15D00A3B, parity valid
+```
+
+A valid parity bit alone is therefore insufficient. Check the ACK, expected register structure and consistency across repeated observations. The DPIDR identifies the debug-port architecture, not the unique target or its flash contents.
+
+## Current status
+A fifth test confirmed the DPIDR again and read the DP CTRL/STAT register. The debug power-up request was acknowledged at the protocol level, but the corresponding status bits remained zero. Access to the target flash and its protection status has **not** been established. No target firmware has been written, erased or extracted.
+
+## References
+- [NXP K24 datasheet](https://www.nxp.com/docs/en/data-sheet/K24P144M120SF5.pdf)
+- [Espressif USB Bridge](https://github.com/espressif/esp-usb-bridge)
+- [Espressif SWDIO direction pull request](https://github.com/espressif/esp-usb-bridge/pull/40) (related investigation; not established as the cause of the original bridge failure).
+
+## Takeaway
+When an SWD probe repeatedly reports unexpected acknowledgements, verify sampling alignment and protocol framing before drawing conclusions about the target. For a beginner, a supported commercial or manufacturer-provided debug probe can reduce time spent implementing the transport.
